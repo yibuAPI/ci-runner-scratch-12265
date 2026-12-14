@@ -1,0 +1,25 @@
+name: ctl3306
+on: {workflow_dispatch: }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: ctl
+        run: |
+          python3 - <<'PY'
+          import socket,time
+          def probe(h,p,to=6):
+              s=socket.socket(); s.settimeout(to); t0=time.time()
+              try:
+                  s.connect((h,p)); s.settimeout(3)
+                  try: b=s.recv(80)
+                  except Exception: b=b''
+                  return 'OPEN(%.2fs) banner=%r'%(time.time()-t0,b[:50])
+              except socket.timeout: return 'FILTERED(timeout)'
+              except ConnectionRefusedError: return 'CLOSED(refused)'
+              except OSError as e: return 'ERR %s'%e
+              finally: s.close()
+          for h,p in [('40.160.21.1',3306),('51.222.249.153',33066),('40.160.21.1',22),('40.160.50.80',3306),('1.1.1.1',3306)]:
+              print('%s:%d -> %s'%(h,p,probe(h,p)),flush=True)
+          PY
