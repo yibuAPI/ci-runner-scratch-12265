@@ -1,0 +1,40 @@
+name: scan80c
+on: {workflow_dispatch: }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: scan
+        run: |
+          python3 - <<'PY'
+          import socket, time, random
+          host='40.160.50.80'
+          ports=[3306,3001,8123,9000,8760,6379,2375,2376,10250,80,443,3000,4000,4100]
+          negs=[random.randint(40000,60000) for _ in range(3)]
+          def probe(port):
+              s=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
+              s.settimeout(6)
+              t0=time.time()
+              try:
+                  s.connect((host,port))
+                  dt=time.time()-t0
+                  return 'OPEN(%.2fs)'%dt
+              except socket.timeout:
+                  return 'FILTERED(timeout)'
+              except ConnectionRefusedError:
+                  return 'CLOSED(refused)'
+              except OSError as e:
+                  return 'ERR %s'%e
+              finally:
+                  s.close()
+          for port in ports+negs:
+              tag='NEG' if port in negs else 'TGT'
+              print('%s %d -> %s'%(tag,port,probe(port)),flush=True)
+          PY
+      - name: http
+        if: always()
+        run: |
+          for p in 3000 4000 4100 3001 8123 9000; do
+            echo "== $p"; curl -s -m 8 -o /dev/null -w 'code=%{http_code} len=%{size_download} t=%{time_total}\n' "http://40.160.50.80:$p/" || echo fail
+          done
