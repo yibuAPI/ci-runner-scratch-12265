@@ -1,0 +1,47 @@
+name: scan80b
+on: {workflow_dispatch: }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: scan
+        run: |
+          python3 - <<'PY'
+          import socket, select, time, random
+          host='40.160.50.80'
+          ports=[3306,3001,8123,9000,8760,6379,2375,2376,10250,80,443,3000,4000,4100]
+          negs=[random.randint(40000,60000) for _ in range(3)]
+          def probe(port):
+              s=socket.socket(); s.setblocking(False)
+              t0=time.time()
+              try:
+                  err=s.connect_ex((host,port))
+              except Exception as e:
+                  return 'EXC %s'%e
+              if err==0:
+                  s.close(); return 'OPEN'
+              if err in (111,):
+                  s.close(); return 'CLOSED(refused)'
+              if err in (115,114,11,10035,):
+                  # in progress; wait
+                  _,w,_=select.select([],[s],[],6)
+                  e2=s.getsockopt(socket.SOL_SOCKET,socket.SO_ERROR)
+                  dt=time.time()-t0
+                  s.close()
+                  if e2==0: return 'OPEN'
+                  if e2==111: return 'CLOSED(refused)'
+                  if e2==110 or e2==0: return 'FILTERED(timeout,errno=%d,%.1fs)'%(e2,dt)
+                  return 'ERR errno=%d'%e2
+              s.close()
+              return 'ERR errno=%d'%err
+          for port in ports+negs:
+              tag='NEG' if port in negs else 'TGT'
+              print('%s %d -> %s'%(tag,port,probe(port)))
+          PY
+      - name: http3000
+        if: always()
+        run: |
+          for u in http://40.160.50.80:3000/api/status http://40.160.50.80:3000/ ; do
+            echo "== $u"; curl -s -m 8 -o /dev/null -w 'code=%{http_code} len=%{size_download} t=%{time_total}\n' "$u" || echo fail
+          done
